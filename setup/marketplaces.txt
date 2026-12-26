@@ -1,0 +1,3 @@
+# name owner/repository
+claude-plugins-official anthropics/claude-plugins-official
+trailofbits trailofbits/skills

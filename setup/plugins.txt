@@ -1,0 +1,13 @@
+# plugin@marketplace  group   why
+# Groups: core = installed by default, security = --with security
+superpowers@claude-plugins-official               core      brainstorming, plans, test-driven development, debugging
+frontend-design@claude-plugins-official           core      interface design that does not look templated
+differential-review@trailofbits                   core      security review of a change
+static-analysis@trailofbits                       core      Semgrep, CodeQL, SARIF
+supply-chain-risk-auditor@trailofbits             core      risk of dependencies
+audit-context-building@trailofbits                security  understanding code before an audit
+variant-analysis@trailofbits                      security  the same bug elsewhere
+sharp-edges@trailofbits                           security  APIs that invite mistakes
+property-based-testing@trailofbits                security  tests over whole input domains
+c-review@trailofbits                              security  C and C++
+rust-review@trailofbits                           security  Rust

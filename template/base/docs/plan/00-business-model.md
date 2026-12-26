@@ -11,7 +11,7 @@ Mark every statement: **[O]** the owner said it · **[P]** proposal, to be confi
 |---|---|---|---|---|
 
 ## 3. Offers and prices
-<!-- One table per segment. State the billing unit (per user, vehicle, location…), period, and tax included or not. -->
+<!-- One table per segment. State the billing unit (per user, per location, per project…), period, and tax included or not. -->
 | Offer | Price | For whom | Includes | Does not include |
 |---|---|---|---|---|
 

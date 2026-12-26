@@ -1,0 +1,13 @@
+{
+  "name": "__PROJECT_SLUG__",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": { "turbo": "2.11.11" }
+}

@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+# Supply chain: a release waits 7 days before it can be installed (most malicious ones are found by then), no dependency
+# comes from a git or tarball address through another dependency, and a package cannot lose its publishing guarantees.
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+trustPolicy: no-downgrade

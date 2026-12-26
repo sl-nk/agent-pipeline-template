@@ -1,0 +1,23 @@
+<% versions = File.read("infra/versions.env").scan(/^([A-Z_]+)=(\S+)/).to_h %>
+<% raise "missing environment variable: STAGING_DOMAIN" if ENV["STAGING_DOMAIN"].to_s.strip.empty? %>
+proxy:
+  host: <%= ENV["STAGING_DOMAIN"] %>
+  ssl: true
+
+env:
+  clear:
+    APP_ENV: staging
+
+accessories:
+  postgres:
+    image: postgres:<%= versions.fetch("PG_MAJOR") %>
+    host: <%= ENV["KAMAL_HOST"] %>
+    port: 127.0.0.1:5432:5432
+    env:
+      clear:
+        POSTGRES_DB: __PROJECT_DB__
+        POSTGRES_USER: __PROJECT_DB__
+      secret:
+        - POSTGRES_PASSWORD
+    directories:
+      - pg-data:/var/lib/postgresql/data

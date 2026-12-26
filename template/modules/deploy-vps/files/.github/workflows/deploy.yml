@@ -1,0 +1,148 @@
+# Build -> scan -> backup -> migrate -> deploy -> smoke test -> automatic rollback. Runbook: docs/runbooks/deploy.md.
+# Does nothing until the repository variable DEPLOY_ENABLED is `true`.
+# The application must have: a Dockerfile in the root, port 3000, GET /health = 200, and (optional) the repository
+# variable MIGRATE_COMMAND, for example `node dist/migrate.js up`.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Full commit SHA of an image that already exists (redeploy or roll back); empty = this commit'
+        required: false
+        default: ''
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: image
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && inputs.version == '' }}
+    runs-on: ${{ vars.RUNNER_LABELS && fromJSON(vars.RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Build
+        run: |
+          image=$(echo "ghcr.io/$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 --label service=__PROJECT_SLUG__ \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image:$GITHUB_SHA" .
+      - name: Known critical vulnerabilities (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.65.0 image \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$IMAGE:$GITHUB_SHA"
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io || true
+
+  staging:
+    name: staging
+    needs: image
+    if: >-
+      ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+          && (needs.image.result == 'success' || (needs.image.result == 'skipped' && inputs.version != '')) }}
+    runs-on: ${{ vars.RUNNER_LABELS && fromJSON(vars.RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ inputs.version || github.sha }}
+      KAMAL: kamal
+      KAMAL_ARGS: -c infra/kamal/deploy.yml -d staging
+      KAMAL_HOST: ${{ secrets.STAGING_HOST }}
+      KAMAL_REGISTRY_USERNAME: ${{ github.actor }}
+      KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      APP_SECRET: ${{ secrets.APP_SECRET }}
+      MIGRATE_COMMAND: ${{ vars.MIGRATE_COMMAND }}
+    steps:
+      - name: Validate the version and the configuration
+        run: |
+          [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::version must be a full commit SHA"; exit 1; }
+          for v in KAMAL_HOST STAGING_DOMAIN POSTGRES_PASSWORD APP_SECRET; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set (docs/runbooks/deploy.md)"; exit 1; }
+          done
+          echo "KAMAL_IMAGE=$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          url="postgres://__PROJECT_DB__:$(jq -rn --arg p "$POSTGRES_PASSWORD" '$p|@uri')@__PROJECT_SLUG__-postgres:5432/__PROJECT_DB__"
+          echo "::add-mask::$url"
+          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e # v1
+        if: ${{ runner.environment == 'github-hosted' }}
+        with:
+          ruby-version: '3.4'
+      - name: Kamal
+        run: |
+          . infra/versions.env
+          gem install kamal -v "$KAMAL_VERSION" --no-document
+      - name: SSH with a pinned host key
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes "deploy@$KAMAL_HOST" true
+      - name: Running version (rollback target)
+        id: current
+        run: |
+          previous=$(ssh -o BatchMode=yes "deploy@$KAMAL_HOST" \
+            "docker ps --filter label=service=__PROJECT_SLUG__ --filter label=role=web --format '{{.Image}}' | head -n1 | sed 's/.*://'")
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+      - name: Backup before the deploy
+        run: |
+          ssh -o BatchMode=yes "deploy@$KAMAL_HOST" \
+            'set -a; . /etc/__PROJECT_SLUG__/backup.env; set +a; ALLOW_MISSING=1 BACKUP_HEARTBEAT_URL="" /opt/__PROJECT_SLUG__/ops/pg-backup.sh'
+      - name: Database (started on the first deploy only)
+        run: |
+          read -ra args <<<"$KAMAL_ARGS"
+          running=$(ssh -o BatchMode=yes "deploy@$KAMAL_HOST" "docker ps --filter name=^__PROJECT_SLUG__-postgres$ --format '{{.Names}}'")
+          [ -n "$running" ] || $KAMAL accessory boot postgres "${args[@]}"
+      - name: Migrations
+        if: ${{ inputs.version == '' && vars.MIGRATE_COMMAND != '' }}
+        run: |
+          read -ra args <<<"$KAMAL_ARGS"
+          $KAMAL app exec "${args[@]}" --version "$VERSION" "$MIGRATE_COMMAND"
+      - name: Deploy
+        id: deploy
+        run: |
+          read -ra args <<<"$KAMAL_ARGS"
+          $KAMAL setup "${args[@]}" --skip-push --version "$VERSION"
+      - name: Smoke test
+        id: smoke
+        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 30 "https://$STAGING_DOMAIN/health"
+      - name: Roll back
+        if: >-
+          ${{ failure() && (steps.deploy.outcome == 'failure' || steps.smoke.outcome == 'failure')
+              && steps.current.outputs.previous != '' && steps.current.outputs.previous != env.VERSION }}
+        env:
+          PREVIOUS: ${{ steps.current.outputs.previous }}
+        run: |
+          read -ra args <<<"$KAMAL_ARGS"
+          echo "::error::$VERSION failed, going back to $PREVIOUS"
+          $KAMAL rollback "$PREVIOUS" "${args[@]}"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors --max-time 30 "https://$STAGING_DOMAIN/health"
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519

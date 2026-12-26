@@ -12,7 +12,7 @@ would build the same behaviour.
 1. **Personas:** one per person who acts, including the internal operator. A job in the form "When … I want … so that …".
 2. **Epics:** group by module, number `EP-NN`. Acceptance criteria are observable: numbers, times, who is refused.
    "Works well" and "easy to use" are not criteria.
-3. **Entitlements:** every "includes" from `00` §3 becomes a row with a stable key (`vehicles.max`, `reports.monthly`).
+3. **Entitlements:** every "includes" from `00` §3 becomes a row with a stable key (`projects.max`, `reports.monthly`).
    Each cell is a number, yes, or "—". If a cell needs a sentence, a rule is missing in §4.
 4. **Business rules:** walk each customer through sign-up, reaching a limit, trial, upgrade, failed payment, downgrade,
    cancellation, deletion. Every situation gets one rule. Nothing the customer already has is silently deleted.

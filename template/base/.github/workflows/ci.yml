@@ -1,0 +1,65 @@
+# Two required checks: `checks` and `security`. Add checks as scripts in scripts/ci/checks.d/, not as new jobs.
+# Runner: `ubuntu-latest`, or the labels in the repository variable RUNNER_LABELS (a JSON array).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '15 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ${{ vars.RUNNER_LABELS && fromJSON(vars.RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # A squash merge has the same content as the PR that just passed: do not test it twice.
+      - name: Already tested in the pull request?
+        id: tested
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/already-tested.sh | tee -a "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: ${{ steps.tested.outputs.tested != 'true' && hashFiles('pnpm-lock.yaml') != '' }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: ${{ steps.tested.outputs.tested != 'true' && hashFiles('pnpm-lock.yaml') != '' }}
+        with:
+          node-version: '24'
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          package-manager-cache: false
+      - name: Checks
+        if: ${{ steps.tested.outputs.tested != 'true' }}
+        run: bash scripts/ci/check.sh
+
+  security:
+    name: security
+    runs-on: ${{ vars.RUNNER_LABELS && fromJSON(vars.RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - name: Secrets in the history (gitleaks)
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+      - name: Static analysis (Semgrep)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --disable-pip-version-check semgrep==1.185.0
+          PATH="$RUNNER_TEMP/semgrep/bin:$PATH" semgrep scan --error --metrics=off --config p/default --config p/secrets .

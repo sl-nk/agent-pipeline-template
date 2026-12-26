@@ -1,0 +1,43 @@
+# Monthly: the latest backup is decrypted and restored into a throwaway container. Red = the backups are not usable.
+name: Restore test
+
+on:
+  schedule:
+    - cron: '17 5 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-test:
+    name: restore-test
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ${{ vars.RUNNER_LABELS && fromJSON(vars.RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Latest backup from the server
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          SSH_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+          IDENTITY: ${{ secrets.RESTORE_AGE_IDENTITY }}
+        run: |
+          command -v age >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
+          install -d -m 700 ~/.ssh "$RUNNER_TEMP/restore"
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          (umask 077; printf '%s\n' "$IDENTITY" > "$RUNNER_TEMP/restore/key.txt")
+          name=$(ssh -o BatchMode=yes "deploy@$HOST" "find /var/backups/__PROJECT_SLUG__ -name 'pg-*.dump.age' -printf '%f\n' | sort | tail -n1")
+          [[ "$name" =~ ^pg-[A-Za-z0-9_-]+\.dump\.age$ ]] || { echo "::error::no backup on the server"; exit 1; }
+          ssh -o BatchMode=yes "deploy@$HOST" "cat /var/backups/__PROJECT_SLUG__/$name" > "$RUNNER_TEMP/restore/latest.dump.age"
+      - name: Restore and check
+        env:
+          AGE_IDENTITY_FILE: ${{ runner.temp }}/restore/key.txt
+          EXPECT_TABLES: ${{ vars.RESTORE_EXPECT_TABLES }}
+        run: bash infra/scripts/pg-restore-test.sh "$RUNNER_TEMP/restore/latest.dump.age"
+      - name: Remove the key and the backup
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/restore" ~/.ssh/id_ed25519

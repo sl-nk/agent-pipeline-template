@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "schedule": ["before 6am on monday"],
+  "automerge": false,
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "7 days",
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "packageRules": [
+    { "matchManagers": ["github-actions"], "groupName": "github-actions", "minimumReleaseAge": "7 days" },
+    {
+      "description": "Expo and React Native versions are pinned to the Expo SDK: upgrade with `expo install --fix`.",
+      "matchPackageNames": ["expo", "expo-*", "@expo/**", "react-native", "react-native-*", "@react-native/**"],
+      "groupName": "expo / react-native",
+      "minimumReleaseAge": "7 days"
+    }
+  ]
+}

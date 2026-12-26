@@ -1,0 +1,3 @@
+# skill  source for `npx skills add`  why
+archify     tt-a1i/archify  diagrams of architecture, flows and data as standalone HTML
+sentry-cli  getsentry/cli   errors and releases in Sentry (needs the `sentry` command and an account)

@@ -1,0 +1,44 @@
+# Kamal 2, shared by all destinations. Run from the repository root: kamal <cmd> -c infra/kamal/deploy.yml -d staging
+# The image is built and scanned by .github/workflows/deploy.yml; Kamal only deploys it (--skip-push --version <sha>).
+<% missing = %w[KAMAL_IMAGE KAMAL_HOST].select { |v| ENV[v].to_s.strip.empty? } %>
+<% raise "missing environment variables: #{missing.join(", ")}" unless missing.empty? %>
+service: __PROJECT_SLUG__
+image: <%= ENV["KAMAL_IMAGE"] %>
+
+builder:
+  arch: amd64
+
+registry:
+  server: ghcr.io
+  username:
+    - KAMAL_REGISTRY_USERNAME
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+secrets_path: infra/kamal/.kamal/secrets
+
+ssh:
+  user: deploy
+
+servers:
+  web:
+    hosts:
+      - <%= ENV["KAMAL_HOST"] %>
+
+proxy:
+  app_port: 3000
+  healthcheck:
+    path: /health
+    interval: 3
+    timeout: 5
+
+env:
+  clear:
+    NODE_ENV: production
+    PORT: 3000
+  secret:
+    - APP_SECRET
+    - DATABASE_URL
+
+# Old containers kept on the server, so a rollback does not need the registry.
+retain_containers: 5

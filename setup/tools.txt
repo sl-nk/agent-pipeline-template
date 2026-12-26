@@ -1,0 +1,13 @@
+# command      group   brew formula    why
+git            core    git             version control
+gh             core    gh              GitHub: repositories, PRs, issues, secrets
+jq             core    jq              JSON in scripts
+node           core    node            JavaScript runtime, npx
+shellcheck     core    shellcheck      checks shell scripts
+actionlint     core    actionlint      checks workflows
+gitleaks       core    gitleaks        finds secrets before they are published
+pnpm           node    pnpm            TypeScript monorepo
+docker         vps     docker          local containers, backup and restore tests
+colima         vps     colima          runs Docker on a Mac without Docker Desktop
+age            vps     age             encrypts backups
+pod            mobile  cocoapods       iOS builds
